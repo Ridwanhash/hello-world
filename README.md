@@ -1,3 +1,105 @@
+# Crypto Research Agent (FastAPI + LangChain)
+
+A small Python service that wraps a LangChain agent behind a FastAPI endpoint.
+Given a crypto project name or ticker, the agent autonomously searches for
+recent news, checks for testnet / airdrop signals, analyzes sentiment, and
+returns a structured JSON report.
+
+## Architecture
+
+- **`app/main.py`** – FastAPI app exposing `GET /health` and `POST /research`.
+- **`app/agent.py`** – LangGraph ReAct agent + a structured-output formatting
+  pass that produces a strict [`CryptoReport`](app/schemas.py) JSON.
+- **`app/tools.py`** – Two LangChain tools registered with the agent:
+  - `web_search` – calls Tavily (default) and falls back to DuckDuckGo if the
+    Tavily key is missing or the provider fails.
+  - `data_parser` – cleans HTML/JSON/text blobs and extracts URLs, dates, and
+    candidate headlines.
+- **`app/schemas.py`** – Pydantic v2 models for the request, response, and the
+  `CryptoReport` schema the agent's output is forced into.
+- **`app/config.py`** – Settings loaded from environment / `.env`.
+
+## Quickstart
+
+```bash
+# 1. Install dependencies (Python 3.10+ recommended)
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+
+# 2. Configure secrets
+cp .env.example .env
+# edit .env and set OPENAI_API_KEY (required) and TAVILY_API_KEY (recommended)
+
+# 3. Run the API
+uvicorn app.main:app --reload --port 8000
+```
+
+Open the interactive docs at http://localhost:8000/docs.
+
+### Example request
+
+```bash
+curl -s -X POST http://localhost:8000/research \
+  -H 'Content-Type: application/json' \
+  -d '{"query": "Monad"}' | jq
+```
+
+### Example response (abridged)
+
+```json
+{
+  "report": {
+    "project": "Monad",
+    "ticker": null,
+    "summary": "Monad is a high-performance EVM-compatible L1 ...",
+    "news": [
+      {
+        "title": "Monad announces testnet launch",
+        "url": "https://example.com/monad-testnet",
+        "source": "example.com",
+        "published": "2024-11-14",
+        "summary": "The team opened public testnet ..."
+      }
+    ],
+    "airdrop": {
+      "has_testnet": true,
+      "has_airdrop_potential": true,
+      "confidence": "medium",
+      "evidence": ["Public testnet with quests open to all users"],
+      "how_to_participate": "Bridge to testnet, run on-chain quests, ..."
+    },
+    "sentiment": {
+      "overall": "bullish",
+      "score": 0.6,
+      "rationale": "Active testnet traction and recent funding coverage."
+    },
+    "sources": ["https://example.com/monad-testnet", "..."],
+    "generated_at": "2025-01-01T12:00:00Z"
+  },
+  "trace": null
+}
+```
+
+Set `"include_raw_trace": true` in the request body to also get the full
+agent message transcript for debugging.
+
+## Environment variables
+
+See [`.env.example`](.env.example). `OPENAI_API_KEY` is required; `TAVILY_API_KEY`
+is strongly recommended (sign up at https://tavily.com/). If no Tavily key is
+set, the agent will fall back to DuckDuckGo for web search.
+
+## Notes
+
+- The agent is deterministic (`temperature=0`) and capped at
+  `AGENT_MAX_ITERATIONS` tool-calling steps.
+- The formatting pass uses `ChatOpenAI.with_structured_output(CryptoReport)`,
+  so the HTTP response is guaranteed to validate against the schema.
+- Nothing in the service persists data; every request triggers a fresh agent
+  run.
+
+---
+
 # Welcome to GitHub
 
 Welcome to GitHub—where millions of developers work together on software. Ready to get started? Let’s learn how this all works by building and publishing your first GitHub Pages website!
